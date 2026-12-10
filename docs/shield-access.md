@@ -112,3 +112,25 @@ Host-side: `/data/tailscale/tailscale status` shows `shield` online, tagged `tag
 - **PAT:** new token → re-run Step 5 (overwrites) → delete old at github.com/settings/tokens.
 - **Starhold/qflix key:** remove the Shield's line from the remote `authorized_keys`.
 - **Tailnet:** disable/delete the `shield` node in the admin console.
+
+## Skill parity (DEVIL -> Shield), tar over ssh
+
+Pushes Claude skills (council included) to the Shield as real files. No rsync, no base64, no secrets, no topology. Host is always a placeholder: use your own ssh alias for `<shield-ssh-alias>`.
+
+```powershell
+# 1. DEVIL: dereferenced export (symlinks/junctions become files, Windows paths in SKILL.md rewritten)
+powershell -File tools\Export-ShieldParity.ps1 -Out $env:TEMP\shield-parity.tar
+#    exit 3 = a skill file holds an IP or server hostname; fix it, or add -DropTopologyFiles to drop those files
+
+# 2. DEVIL: stream the tar to the Shield (bash); push unpacks it as a tree into /tmp/parity on the Shield (no tar file is left there, no chown, apply is not run)
+sh docker-bringup/parity-transport.sh push <shield-ssh-alias> /path/to/shield-parity.tar /tmp/parity
+```
+```sh
+# 3. Shield host: rebuild a tar from the unpacked tree (apply needs a tar), then apply into the claude-home volume (idempotent; settings.json only if absent)
+tar -cf /tmp/parity-in.tar -C /tmp/parity .
+sh claude-parity-apply.sh /tmp/parity-in.tar <claude-home volume dir>/.claude shield-settings.json
+```
+
+Push does not chown and does not call `claude-parity-apply.sh`. Ownership (1000:1000) and the `settings.json` install happen only in step 3.
+
+Offline tests (no device): `powershell -File tools\Test-ParityExport.ps1`, `bash docker-bringup/test-parity-apply.sh`, `bash docker-bringup/test-parity-transport.sh`.
