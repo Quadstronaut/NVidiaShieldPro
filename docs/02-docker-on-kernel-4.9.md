@@ -1,6 +1,6 @@
 # Docker on a kernel-4.9 Shield (no reflash)
 
-Native Docker runs on this Shield (foster, LineageOS 22.x userdebug, Android 15, **kernel 4.9.141 aarch64**) over network ADB, with no reflash and no custom kernel. The launchers live in [`../docker-bringup/`](../docker-bringup/); `gov3.sh` is the dockerd bring-up.
+Native Docker runs on this Shield (foster, LineageOS 22.x userdebug, Android 15, **kernel 4.9.141 aarch64**) over network ADB, with no reflash and no custom kernel. The scripts are in [`../docker-bringup/`](../docker-bringup/); `dockerd-svc.sh` starts Docker.
 
 Access model: device at `10.0.0.88`, ADB on `:5555`, root via `adb root` (userdebug; no on-device `su`/Magisk). `/data` is ext4, ~444 GB free, **not `noexec`** — binaries run straight from `/data`.
 
@@ -43,10 +43,10 @@ Reload after editing `dockerd-svc.sh` without rebooting: `setprop ctl.restart do
 ## Networking: `--network host` works, bridge does not
 
 - **`--network host` works** — containers get internet (ping + HTTP) and can serve on ports reachable from the Shield's LAN IP. This is the mode for everything.
-- **Bridge networking (`-p`, isolated nets) does not work — a kernel-level bug.** The kernel has the config (`MASQUERADE`, nat/filter/conntrack/addrtype all `=y`) and `iptables v1.8.10` works; enabling iptables+bridge creates `docker0`, the MASQUERADE rule, and the DOCKER FORWARD chains. After fixing Android's policy routing, `ip route get` resolves — but containers still cannot reach even their gateway: ARP stays INCOMPLETE both directions across `docker0` despite `brport` forwarding, STP off, `rp_filter=0`, no `br_netfilter`. Frames do not traverse the docker0 bridge/veth on this Tegra 4.9 kernel. The `net-*`, `route-*`, `l2-diag`, `brport-test`, `conn-matrix` scripts in `docker-bringup/` are the investigation that established this.
+- **Bridge networking (`-p`, isolated nets) does not work — a kernel-level bug.** The kernel has the config (`MASQUERADE`, nat/filter/conntrack/addrtype all `=y`) and `iptables v1.8.10` works; enabling iptables+bridge creates `docker0`, the MASQUERADE rule, and the DOCKER FORWARD chains. After fixing Android's policy routing, `ip route get` resolves — but containers still cannot reach even their gateway: ARP stays INCOMPLETE both directions across `docker0` despite `brport` forwarding, STP off, `rp_filter=0`, no `br_netfilter`. Frames do not traverse the docker0 bridge/veth on this Tegra 4.9 kernel. The scripts of that investigation are in the git history (`git show a7dc5ca:docker-bringup/README.md` lists them).
 - **macvlan is not used.** Bridge being dead, all containers run `--network host`.
 
-**Consequence:** every container below runs `--network host`. `-p` port publishing does not route on this kernel.
+**Consequence:** every container runs `--network host`. `-p` port publishing does not route on this kernel.
 
 ---
 
@@ -56,14 +56,12 @@ Only the non-persistent `service.adb.tcp.port` was being set (wiped each boot), 
 
 ---
 
-## The stack (all `--network host`, all `--restart=always`)
+## Running containers
 
-| Service | Image | URL | Notes |
-|---|---|---|---|
-| **Uptime-Kuma** | `louislam/uptime-kuma:2.4.0-slim` | `:3001` | `-v /data/docker/uptime-kuma:/app/data`. ICMP ping monitors need `--cap-add NET_RAW --group-add 3003 --group-add 3004` (Android paranoid networking gates raw sockets on AID_INET/AID_NET_RAW even as root) — see [`kuma-netfix.sh`](../docker-bringup/kuma-netfix.sh). TCP/HTTP monitors work without it. |
-| **shield-c2** | `shield-c2:latest` (custom SvelteKit, adapter-node) | `:8888` | Live CPU/RAM/disk/net/thermal + container start/stop/restart/logs behind a server-side allowlist. Source in [`../shield-c2/`](../shield-c2/), launcher [`c2.sh`](../docker-bringup/c2.sh). |
+- Give each container `--network host`.
+- A container that needs the network or raw sockets also needs `--group-add 3003 --group-add 3004` (and `--cap-add NET_RAW` for ping): Android gates sockets on those groups, even for root.
 
-On-device build flags (baked into the launchers): classic builder only — **`DOCKER_BUILDKIT=0`** (static docker has no buildx) and **`--network=host`** on `docker build` (else RUN steps get no DNS → `EAI_AGAIN registry.npmjs.org`). For arm64 base images, pin the real arm64 manifest digest (resolve on a PC via `docker buildx imagetools inspect`; a guessed/index digest fails).
+Building an image on the device: classic builder only — **`DOCKER_BUILDKIT=0`** (static docker has no buildx) and **`--network=host`** on `docker build` (else RUN steps get no DNS → `EAI_AGAIN registry.npmjs.org`). For arm64 base images, pin the real arm64 manifest digest (resolve on a PC via `docker buildx imagetools inspect`; a guessed/index digest fails).
 
 ---
 

@@ -24,16 +24,9 @@ echo "===== dockerd-svc start $($BB date 2>/dev/null) ====="
 
 # kill any stale leftovers (busybox here has no pkill)
 #
-# repo-refresh-svc and tailscaled-svc are in this list ON PURPOSE. They are
-# launched below with setsid, so they get their OWN session and process group and
-# therefore SURVIVE an init restart of this service -- and init restarts do happen
-# (boot.log records three dockerd-svc starts inside two minutes on 2026-06-22).
-# Without this, every restart stacked another copy of each loop. Two repo-refresh
-# loops means two concurrent `git fetch` passes over the same 55 clones, which
-# collide on .git/index.lock, interleave into one shared log, and race to write
-# /data/claude/.last-refresh -- so the parity gate reads whichever finished last
-# and reports a healthy refresh that never coherently happened.
-# install-refresh.sh already killed-before-spawn; this makes the boot path agree.
+# repo-refresh-svc and tailscaled-svc were started by earlier versions of this
+# script in their own sessions, so they outlive a restart of the service. They stay
+# in the list so that an upgrade from an older version stops them.
 for pat in bin/dockerd bin/containerd containerd-shim bin/runc nsstart repo-refresh-svc tailscaled-svc; do
   for p in $($BB ps -ef 2>/dev/null | $BB grep "$pat" | $BB grep -v grep | $BB awk '{print $1}'); do
     kill -9 "$p" 2>/dev/null
@@ -64,19 +57,6 @@ rm -f $ROOT/docker.sock $ROOT/dockerd.pid; rm -rf $ROOT/exec/*
 # start it before this PID is handed off to dockerd via exec. The stock
 # /product/bin/sshd can't shield host keys on this ROM, hence the static build.
 sh $ROOT/dropbear.sh >> $ROOT/dropbear-boot.log 2>&1 || true
-
-# Tailscale daemon — also independent of docker; started here (NOT a second init .rc)
-# so it shares this one boot trigger and can't race dockerd's. Backgrounded as its own
-# self-supervising loop (backoff + log-rotate inside tailscaled-svc.sh); a --network
-# host container then inherits the tailnet with no per-container config. No-op-safe if
-# tailscale isn't installed yet.
-[ -f $ROOT/tailscaled-svc.sh ] && $BB setsid $BB sh $ROOT/tailscaled-svc.sh >/dev/null 2>&1 &
-
-# Daily repo refresh - same slot and same self-supervising pattern as tailscaled.
-# Android has no cron; this keeps one boot trigger and one supervision mechanism
-# rather than adding busybox crond alongside. It waits for claude-term itself, so
-# launching here (before dockerd exec's below) is safe. No-op-safe if absent.
-[ -f $ROOT/repo-refresh-svc.sh ] && $BB setsid $BB sh $ROOT/repo-refresh-svc.sh >/dev/null 2>&1 &
 
 cat > $ROOT/nsstart.sh <<'NS'
 BIN=/data/docker/bin

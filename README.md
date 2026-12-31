@@ -2,7 +2,7 @@
 
 # 🛡️ NVidiaShieldPro
 
-**A 2015 NVIDIA SHIELD TV Pro, rooted and reborn as an always-on Docker home-server + remote dev box.**
+**A 2015 NVIDIA SHIELD TV Pro, rooted and reborn as an always-on Docker host.**
 LineageOS 22.2 / Android 15 on a **kernel-4.9 Tegra X1** — no reflash, no custom kernel.
 
 <br/>
@@ -12,7 +12,6 @@ LineageOS 22.2 / Android 15 on a **kernel-4.9 Tegra X1** — no reflash, no cust
 ![Kernel](https://img.shields.io/badge/kernel-4.9.141_aarch64-FCC624?style=flat-square&logo=linux&logoColor=black)
 ![Tegra](https://img.shields.io/badge/SoC-Tegra_X1_T210-76B900?style=flat-square&logo=nvidia&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-24.0.9-2496ED?style=flat-square&logo=docker&logoColor=white)
-![SvelteKit](https://img.shields.io/badge/dashboard-SvelteKit-FF3E00?style=flat-square&logo=svelte&logoColor=white)
 
 ![last commit](https://img.shields.io/github/last-commit/Quadstronaut/NVidiaShieldPro?style=flat-square&logo=github)
 ![repo size](https://img.shields.io/github/repo-size/Quadstronaut/NVidiaShieldPro?style=flat-square)
@@ -23,7 +22,6 @@ LineageOS 22.2 / Android 15 on a **kernel-4.9 Tegra X1** — no reflash, no cust
 [![Hardware](https://img.shields.io/badge/Hardware-2b2b2b?style=for-the-badge)](#hardware)
 [![Operating System](https://img.shields.io/badge/OS-2b2b2b?style=for-the-badge)](#os)
 [![Stack](https://img.shields.io/badge/Stack-2b2b2b?style=for-the-badge)](#stack)
-[![Deployment](https://img.shields.io/badge/Deploy-2b2b2b?style=for-the-badge)](#deploy)
 [![Security](https://img.shields.io/badge/Security-2b2b2b?style=for-the-badge)](#security)
 
 </div>
@@ -128,56 +126,22 @@ flowchart TB
         K["🐧 Linux 4.9.141 · LineageOS 22.2 / Android 15 (userdebug)"]
         DK["🐳 dockerd 24.0.9 · cgroup v1 · overlay2 · --network host"]
         K --> DK
-        DK --> C2["📊 shield-c2 · :8888<br/>SvelteKit dashboard"]
-        DK --> KU["📈 Uptime-Kuma · :3001"]
-        DK --> CT["💻 claude-term · :7777<br/>native Claude Code UI (headless)"]
+        DK --> CO["📦 your containers"]
     end
     LAN <--> SHIELD
 ```
 
 - **🐳 Docker 24.0.9** (static arm64) — on **cgroup v1** (forced via a private-mount-namespace), **overlay2** on ext4 `/data`, **`--network host`** (the Tegra X1 kernel's bridge/veth path is broken — ARP stays INCOMPLETE across `docker0`). Reboot-persistent via an Android `init` service.
 
-| Service | Image | URL | What |
-|---|---|---|---|
-| 📊 **shield-c2** | `shield-c2:latest` | [`:8888`](http://10.0.0.88:8888) | Live CPU/RAM/disk/net/thermals + container start/stop/restart/logs |
-| 📈 **Uptime-Kuma** | `louislam/uptime-kuma:2.4.0-slim` | [`:3001`](http://10.0.0.88:3001) | Uptime / health monitoring |
-| 💻 **claude-term** | `claude-term:latest` | [`:7777`](http://10.0.0.88:7777) | **Native, phone-first Claude Code UI** — a legible rendering of Claude Code's own interface (streamed markdown, ⏺ tool-call cards, diffs, `>` composer, cost footer) driven by real Claude Code running **headless** ([v2 spec](docs/SPEC-claude-term-v2.md) · [plan](docs/plans/2026-06-26-claude-term-v2.md) · [bringup](docs/claude-term-bringup-notes.md)). Bypass-permissions + remote-control on by default; sessions persist across reboot. Supersedes the v1 xterm/tmux terminal ([v1 spec](docs/SPEC-claude-term.md)). |
-
-<a id="deploy"></a>
-
-## 🚀 Deployment / pulling changes
-
-This repo is the source of truth; the Shield pulls itself and re-runs the changed launchers. The mechanism is a small git-pull step plus an Android `init` service.
-
-```mermaid
-flowchart LR
-    GH["☁️ GitHub origin<br/>NVidiaShieldPro"]
-    RC["⚙️ shield-deploy.rc<br/>Android init · oneshot · on boot"] --> PAD["pull-and-deploy.sh"]
-    PAD -->|"git pull --ff-only<br/>alpine/git container<br/>read-only deploy key"| CLONE["📁 /data/NVidiaShieldPro"]
-    GH --> CLONE
-    PAD -->|"HEAD moved?"| RD["redeploy.sh"]
-    RD --> L1["kuma-netfix.sh"]
-    RD --> L2["c2.sh"]
-```
-
-- ⚙️ The Android `init` service **`shield-deploy`** (`/system/etc/init/shield-deploy.rc`) runs on boot and on demand. It is a `oneshot` service — it runs the deploy pass and exits, so `init.svc.shield_deploy=stopped` is the correct state after a successful run.
-- 📥 It runs `deploy/pull-and-deploy.sh`, which waits for the dockerd socket, then runs `git pull` inside a throwaway `alpine/git` container (`deploy/git-sync.sh`) — git runs in a container because the Toybox userland has no `git` binary. The clone lives at `/data/NVidiaShieldPro`.
-- 🔁 When `HEAD` moves, `deploy/redeploy.sh` re-runs the idempotent launchers (each does `docker rm -f` before any port-free assert, so a re-run while a service is up does not false-fail on "port in use"). On an unchanged `HEAD` the run logs "no change" and does nothing.
-- 🔑 Auth is a **read-only SSH deploy key** at `/data/.ssh/shield_deploy_ed25519` (mode `600`), alongside `/data/.ssh/known_hosts`.
-
-On-device installs are deterministic: `npm ci` against the committed `package-lock.json`. Details in **[`deploy/README.md`](deploy/README.md)**.
+> [!NOTE]
+> **Retired in December 2026:** the dashboard (`shield-c2`), the Claude terminal (`claude-term`), Uptime-Kuma and the automatic deploy from GitHub. Their code was removed from this repository. The git history keeps it, for example `git show a7dc5ca:shield-c2/README.md`. Old versions get no security updates, so check their packages before you use them.
 
 <a id="security"></a>
 
 ## 🔒 Dependencies & security notes
 
-> [!CAUTION]
-> **`shield-c2` and Uptime-Kuma are unauthenticated and bound to the LAN by design.** This is safe **only** because the Shield is not reachable from the internet (no port-forwards). The control surface is bounded by a server-side docker-socket allowlist, not by auth — see the full [**threat model**](docs/THREAT-MODEL.md).
-
-- **`shield-c2` dependency versions** (committed `package.json`): `@sveltejs/adapter-node ^6.0.0`, `@sveltejs/kit ^3.0.1`, `@sveltejs/vite-plugin-svelte ^7.3.1`, `svelte ^5.57.1`, `vite ^8.0.12`. SvelteKit 3 requires **Node >=22.17**, so the image base is `node:22-bookworm-slim`.
-- **No known advisories:** the SvelteKit 3 upgrade moved `cookie` to 2.x, clearing the `cookie <0.7.0` advisory (GHSA-pxg6-pf52-xh8x, LOW). `npm audit` returns **0** vulnerabilities on the full tree.
-- **Reproducible builds:** `shield-c2/Dockerfile` uses `npm ci` against the committed `package-lock.json`, so the on-device arm64 image is exactly the tracked dependency tree (no `^`-range drift between lockfile and ship).
-- **Launchers are re-run-safe:** each `docker-bringup/*.sh` does `docker rm -f` before any port-free assert, so the pull-deploy can re-run them while a service is up without a false "port in use" failure.
+- **No packages to track:** the repository holds scripts and documents only, with no `package.json` or lock file.
+- **Containers share the host's network,** so every port a container opens is open on the LAN. Keep the box off the internet (no port-forwards) and give each service its own sign-in.
 - The static Docker binaries are **not committed** (large; `.gitignore`d).
 
 ## 🗂️ What's in this repo
@@ -186,11 +150,9 @@ On-device installs are deterministic: `npm ci` against the committed `package-lo
 |---|---|
 | 📄 [`docs/01-rooting-and-lineageos.md`](docs/01-rooting-and-lineageos.md) | The current rooted / LineageOS 22.2 state and how to reproduce it. |
 | 🐳 [`docs/02-docker-on-kernel-4.9.md`](docs/02-docker-on-kernel-4.9.md) | The Docker-on-kernel-4.9 configuration that runs on the box. |
-| 🔧 [`docker-bringup/`](docker-bringup/) | The on-device shell scripts: bring-up, the `dockerd` init service, per-service launchers, and the network diagnostics. |
-| 📊 [`shield-c2/`](shield-c2/) | Source of the custom SvelteKit status + control dashboard (`:8888`). |
-| 📐 [`docs/SPEC-*.md`](docs/) · [`docs/THREAT-MODEL.md`](docs/THREAT-MODEL.md) | Specs for `shield-c2` and the in-design `claude-term`, plus the threat model. |
-| 🚀 [`deploy/`](deploy/) | The pull-deploy mechanism (this repo as source of truth; the Shield pulls itself). |
-| 🛠️ [`tools/`](tools/) | Host-side tooling (the app-sideload updater). |
+| 🔑 [`docs/shield-ssh.md`](docs/shield-ssh.md) | Key-only SSH to and from the box. |
+| 🔧 [`docker-bringup/`](docker-bringup/) | The on-device scripts: the `dockerd` init service, the SSH server and persistent ADB. |
+| 🛠️ [`tools/`](tools/) | Host-side tools: the app-sideload updater and the repository bundles. |
 
 <div align="center">
 <sub>Hardware/OS figures read live over ADB from a single device. Your mileage on other foster units will vary.</sub>

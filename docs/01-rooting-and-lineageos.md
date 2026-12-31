@@ -38,7 +38,7 @@ The `userdebug` build sets `ro.debuggable=1`, which lets `adbd` restart as root 
    ```
    setprop persist.adb.tcp.port 5555
    ```
-   See [`../docker-bringup/adb-persist.sh`](../docker-bringup/adb-persist.sh) and [`adb-verify.sh`](../docker-bringup/adb-verify.sh).
+   See [`../docker-bringup/adb-persist.sh`](../docker-bringup/adb-persist.sh).
 5. **Root** needs nothing further: `adb root` returns a root shell because the build is `userdebug`.
 
 ## Flash artifacts (versions + hashes)
